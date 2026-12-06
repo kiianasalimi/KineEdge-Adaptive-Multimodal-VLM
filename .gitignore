@@ -8,5 +8,10 @@ __pycache__/
 .pytest_cache/
 .env
 *.pyc
-/docs
+# Everything under docs/ stays local, except the post-hackathon review (decision D-00).
+/docs/*
+!/docs/post_hackathon_review/
 !media/*.mp4
+.coverage
+.coverage.*
+htmlcov/
