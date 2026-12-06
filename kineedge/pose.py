@@ -10,6 +10,10 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_PATH = Path(os.environ.get("KINEEDGE_POSE_MODEL", ROOT / "local_data" / "models" / "pose_landmarker_lite.task"))
 MODEL_NAME = "MediaPipe Pose Landmarker Lite (float16)"
+# Versioned download (not "latest") and its checksum; identical to the model used for benchmarks/results.json.
+MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
+             "pose_landmarker_lite/float16/1/pose_landmarker_lite.task")
+MODEL_SHA256 = "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"
 
 
 class PoseBackend:

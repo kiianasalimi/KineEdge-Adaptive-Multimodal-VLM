@@ -1,0 +1,40 @@
+[project]
+name = "kineedge"
+version = "0.1.0"
+description = "Local movement analysis: personal reference, adaptive pose scheduling and abstention, with an optional local VLM."
+readme = "README.md"
+license = { text = "MIT" }
+# mediapipe 0.10.21 publishes wheels for CPython 3.9-3.12; 3.12 is the tested version.
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    # Pinned: 1.3.0 was observed contacting a Google logging endpoint (see README, Privacy).
+    "mediapipe==0.10.21",
+    "numpy==1.26.4",
+    # Imported directly as cv2. This is the build mediapipe 0.10.21 already installs;
+    # pinning it explicitly avoids a second, conflicting OpenCV package.
+    "opencv-contrib-python==4.11.0.86",
+    "fastapi==0.165.1",
+    "uvicorn==0.55.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "httpx==0.29.0",
+    # Used by benchmarks/run.py for CPU time, memory and hardware information.
+    "psutil==7.2.2",
+    # Coverage report: uv run pytest --cov
+    "pytest-cov==7.1.0",
+]
+
+[tool.coverage.run]
+source = ["kineedge", "benchmarks", "scripts"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+
+[tool.uv]
+# Application, not a library: install dependencies only.
+package = false

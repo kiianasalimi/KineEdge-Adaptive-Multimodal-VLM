@@ -1,5 +1,7 @@
+# For pip users. pyproject.toml + uv.lock are the source of truth; keep these pins in sync.
 mediapipe==0.10.21
 numpy==1.26.4
+opencv-contrib-python==4.11.0.86
 fastapi==0.165.1
 uvicorn==0.55.0
 psutil==7.2.2
