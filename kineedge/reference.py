@@ -20,7 +20,10 @@ ID_RE = re.compile(r"^ref_[0-9a-f]{12}$")
 SCHEMA_VERSION = 1
 MIN_AMPLITUDE_DEG = 20.0  # detectability floor, not a recommended range
 MIN_COVERAGE = 0.8
-REST_WINDOW_MS, REST_SPREAD_DEG = 400, 8.0
+# Steady start: at least REST_WINDOW_MS of samples whose standard deviation stays within REST_STD_DEG.
+# A standard deviation (not max-min range) tolerates ordinary pose jitter; synthetic checks in
+# tests/test_reference_robustness.py: 98% of demos accepted at 3 deg noise, continuous motion still rejected.
+REST_WINDOW_MS, REST_STD_DEG = 400, 4.0
 
 
 class ReferenceError_(ValueError):
@@ -28,14 +31,18 @@ class ReferenceError_(ValueError):
 
 
 def _rest_window(valid):
-    for i in range(len(valid)):
-        window = []
-        for t, a in valid[i:]:
-            window.append((t, a))
-            angles = [x for _, x in window]
-            if max(angles) - min(angles) > REST_SPREAD_DEG:
+    """First steady window that ends before the movement peak, as (start index, median angle), or None.
+
+    Only the part before the peak is searched, so the rest after the movement can never be taken as the start.
+    """
+    peak_i = max(range(len(valid)), key=lambda i: valid[i][1])
+    for i in range(peak_i):
+        angles = []
+        for t, a in valid[i:peak_i]:
+            angles.append(a)
+            if float(np.std(angles)) > REST_STD_DEG:
                 break
-            if t - window[0][0] >= REST_WINDOW_MS and len(window) >= 3:
+            if t - valid[i][0] >= REST_WINDOW_MS and len(angles) >= 3:
                 return i, float(np.median(angles))
     return None
 
@@ -50,6 +57,9 @@ def build_reference(samples, side: str, source_type: str = "personal_reference",
     coverage = len(valid) / len(samples)
     if coverage < MIN_COVERAGE:
         raise ReferenceError_(f"Tracking was usable in only {coverage:.0%} of samples. Keep shoulder, elbow and hip visible.")
+    angles = [a for _, a in valid]
+    if max(angles) - min(angles) < MIN_AMPLITUDE_DEG:
+        raise ReferenceError_("Movement too small to detect reliably in this view.")
     rest = _rest_window(valid)
     if rest is None:
         raise ReferenceError_("No steady starting position found. Hold still briefly before raising.")

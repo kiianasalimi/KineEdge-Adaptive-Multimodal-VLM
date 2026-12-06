@@ -280,7 +280,9 @@ def restart():
     return {"ok": True}
 
 
-PRAISE = re.compile(r"(great|perfect|well done|keep holding|good job|excellent|nice|awesome)", re.I)
+# Word boundaries were stored as literal backspace bytes (0x08) in the hackathon version, so this filter
+# never matched and praise was spoken while joints were still off. Regression test: tests/test_coach.py.
+PRAISE = re.compile(r"\b(great|perfect|well done|keep holding|good job|excellent|nice|awesome)\b", re.I)
 
 PROMPT = (
     "You are a friendly exercise coach speaking aloud. The LEFT picture is the target pose. The RIGHT picture is the person right now.\n"

@@ -117,8 +117,11 @@ class Pipeline:
         if usable and self.detector:
             if self.detector.active:
                 text = "Movement captured; comparison available after return."
-                if angle < self.reference["peak_deg"] - 10:
-                    text = "Observed arm position is below the saved reference peak."
+                # Only once the arm is coming back down is the peak of this repetition known;
+                # while still rising, being below the reference peak is normal and says nothing.
+                rep_peak = max(a for _, a in self.detector.samples)
+                if self.detector.phase == "returning" and rep_peak < self.reference["peak_deg"] - 10:
+                    text = "This repetition peaked below your saved reference."
             elif self.reps:
                 text = describe(self.reps[-1])
         result = {
