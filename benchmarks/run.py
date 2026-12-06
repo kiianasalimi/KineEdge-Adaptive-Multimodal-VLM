@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 
-import argparse, datetime, hashlib, json, platform, statistics, subprocess, sys, threading, time
+import argparse, datetime, hashlib, json, platform, shutil, statistics, subprocess, sys, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -62,15 +62,13 @@ def worker(args):
     vlm_log, stop = [], threading.Event()
     if args.vlm_active:
         from kineedge import vlm
-        import cv2, subprocess as sp
         model = vlm.find_model()
         probe = next(frames(manifest["clips"][test["clip"]]["path"], test["start_ms"], None))[1]
 
         def hammer():  # worst case: a VLM request issued back to back for the whole run
             while not stop.is_set():
                 out = vlm.classify(probe, "left", model)
-                mem = sp.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], capture_output=True, text=True).stdout.strip()
-                vlm_log.append({"latency_ms": out["latency_ms"], "gpu_mem_mib": int(mem.split()[0]) if mem else None,
+                vlm_log.append({"latency_ms": out["latency_ms"], "gpu_mem_mib": gpu_mem_mib(),
                                 "prompt_tokens": out["prompt_tokens"], "completion_tokens": out["completion_tokens"]})
         th = threading.Thread(target=hammer, daemon=True); th.start()
     cpu0 = proc.cpu_times(); wall0 = time.perf_counter(); busy = 0.0
@@ -90,9 +88,9 @@ def worker(args):
            "usable_coverage": summary["usable_frame_coverage"], "latency": summary["pose_latency_ms"],
            "pipeline_wall_s": round(busy, 3), "run_wall_s": round(wall, 3),
            "process_cpu_s": round((cpu1.user + cpu1.system) - (cpu0.user + cpu0.system), 3),
-           "peak_rss_mb": round(getattr(mem, "peak_wset", mem.rss) / 1e6, 1),
+           "peak_rss_mb": peak_rss_mb(mem),
            "scheduler_transitions": summary["scheduler"]["transitions"],
-           "peak_shape_error_deg_median": round(statistics.median([r["shape_error_deg"] for r in summary["reps"] if r["assessable"]]), 1) if summary["reps"] else None,
+           "shape_error_deg_median": round(statistics.median([r["shape_error_deg"] for r in summary["reps"] if r["assessable"]]), 1) if summary["reps"] else None,
            "vlm_requests": vlm_log}
     print("RESULT " + json.dumps(out))
 
@@ -126,11 +124,52 @@ def med(v):
     return round(statistics.median(v), 3) if v else None
 
 
+def _run(cmd):
+    """Output of a helper command, or "" if it is missing or fails (keeps the runner cross-platform)."""
+    if not shutil.which(cmd[0]):
+        return ""
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def cpu_name():
+    system = platform.system()
+    if system == "Windows":
+        name = _run(["powershell", "-NoProfile", "-c", "(Get-CimInstance Win32_Processor).Name"])
+    elif system == "Darwin":
+        name = _run(["sysctl", "-n", "machdep.cpu.brand_string"])
+    else:
+        info = Path("/proc/cpuinfo")
+        name = next((l.split(":", 1)[1].strip() for l in (info.read_text().splitlines() if info.is_file() else [])
+                     if l.startswith("model name")), "")
+    return name or platform.processor() or platform.machine()
+
+
+def gpu_mem_mib():
+    """Whole-GPU memory in use (NVIDIA only); None where nvidia-smi is unavailable."""
+    out = _run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"])
+    return int(out.split()[0]) if out else None
+
+
+def peak_rss_mb(mem):
+    """Peak resident memory of this process: Windows peak working set, else getrusage (KB on Linux, bytes on macOS)."""
+    if hasattr(mem, "peak_wset"):
+        return round(mem.peak_wset / 1e6, 1)
+    try:
+        import resource
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return round(peak / 1e6 if platform.system() == "Darwin" else peak * 1024 / 1e6, 1)
+    except ImportError:
+        return round(mem.rss / 1e6, 1)
+
+
 def hardware():
-    cpu = subprocess.run(["powershell", "-NoProfile", "-c", "(Get-CimInstance Win32_Processor).Name"], capture_output=True, text=True).stdout.strip()
-    ram = subprocess.run(["powershell", "-NoProfile", "-c", "[math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB,1)"], capture_output=True, text=True).stdout.strip()
-    return {"cpu": cpu or platform.processor(), "ram_gb": ram, "os": platform.platform(), "pose_runs_on": "CPU (MediaPipe Tasks)",
-            "note": "High-end laptop; not representative of an affordable edge device."}
+    import psutil
+    return {"cpu": cpu_name(), "ram_gb": round(psutil.virtual_memory().total / 2**30, 1), "os": platform.platform(),
+            "pose_runs_on": "CPU (MediaPipe Tasks)",
+            "note": "Benchmark machine only; results do not describe other hardware or affordable edge devices."}
 
 
 def versions():
@@ -163,7 +202,7 @@ def main():
                          "process_cpu_s": med([r["process_cpu_s"] for r in rs]), "pipeline_wall_s": med([r["pipeline_wall_s"] for r in rs]),
                          "latency_p50_ms": med([r["latency"]["median"] for r in rs]), "latency_p95_ms": med([r["latency"]["p95"] for r in rs]),
                          "latency_n": rs[0]["latency"]["n"], "peak_rss_mb": med([r["peak_rss_mb"] for r in rs]),
-                         "median_shape_error_deg": med([r["peak_shape_error_deg_median"] for r in rs])}
+                         "median_shape_error_deg": med([r["shape_error_deg_median"] for r in rs])}
             summary.append(per[mode])
         pct = lambda key: None if not per["fixed"][key] else round((per["fixed"][key] - per["adaptive"][key]) / per["fixed"][key] * 100, 1)
         comparisons.append({"input_id": test["id"], "pose_calls_reduction_pct": pct("pose_calls"), "process_cpu_reduction_pct": pct("process_cpu_s"),
