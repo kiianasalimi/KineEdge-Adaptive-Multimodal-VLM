@@ -1,0 +1,41 @@
+{
+  "id": "squat_knee_side",
+  "version": 1,
+  "status": "experimental",
+  "name": "Squat, knee angle (side view) - experimental",
+  "default_label": "squat",
+  "feature_version": "knee_2d_v1",
+  "views": [
+    "side"
+  ],
+  "sides": [
+    "left",
+    "right"
+  ],
+  "direction": "decrease",
+  "signal": {
+    "type": "angle",
+    "points": [
+      "hip",
+      "knee",
+      "ankle"
+    ]
+  },
+  "required": [
+    "hip",
+    "knee",
+    "ankle"
+  ],
+  "feedback": {
+    "parts": "hip, knee and ankle",
+    "extent": "depth",
+    "less": "short of",
+    "more": "beyond",
+    "short_rep": "This repetition did not go as deep as your saved reference.",
+    "do_once": "squat once",
+    "doing": "squatting",
+    "movement": "squat-and-return"
+  },
+  "note": "Experimental in v1 (D-23): offered to the exercise-understanding step and labelled experimental in the developer panel; set KINEEDGE_EXPERIMENTAL=off to hide it. Checked on synthetic landmarks only until the v1 recordings are evaluated; detection parameters are the engine defaults. No accuracy claim, not clinically validated.",
+  "description": "Standing with the side of the body towards the camera. Both knees bend and the hips go down and back, then the person stands up straight again."
+}

@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KineEdge</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/kineedge.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span>KineEdge</div>
+  <ol class="steps" aria-label="Progress">
+    <li data-step="setup">Setup</li><li data-step="teach">Teach</li><li data-step="confirm">Confirm</li>
+    <li data-step="practice">Practice</li><li data-step="summary">Summary</li>
+  </ol>
+  <div class="status" id="status" aria-live="polite"><span class="dot" id="statusDot"></span><span id="statusText">Checking…</span></div>
+</header>
+
+<main id="main">
+  <div class="stage-wrap" id="stageWrap">
+    <div class="stage" id="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="stage-empty" id="stageEmpty">Camera off</div>
+      <div class="countdown" id="countdown" hidden></div>
+      <div class="replay-tag" id="replayTag" hidden>Video file</div>
+    </div>
+  </div>
+
+  <!-- 1. Setup -->
+  <section class="panel" id="setup" data-step="setup">
+    <h1>Let's get set up</h1>
+    <p class="lead">Show a movement once, and KineEdge learns it as your personal reference. Then practise and compare.</p>
+
+    <ul class="checks" id="checks">
+      <li id="chkPose"><span class="ic"></span><div><b>Movement tracking</b><small>MediaPipe pose model</small></div></li>
+      <li id="chkQwen"><span class="ic"></span><div><b>Exercise understanding</b><small id="qwenSmall">Qwen vision model</small></div></li>
+    </ul>
+    <div class="help" id="qwenHelp" hidden>
+      <p id="qwenHelpMsg"></p>
+      <ol id="qwenSteps"></ol>
+      <button class="btn ghost small" id="recheck">Check again</button>
+    </div>
+
+    <label class="consent"><input type="checkbox" id="consent">
+      <span>I agree that camera images are processed on this computer only. No video is saved or sent anywhere.</span></label>
+
+    <div class="row">
+      <button class="btn" id="camBtn">Start camera</button>
+      <button class="btn ghost" id="fileBtn">Use a video file</button>
+      <input type="file" id="file" accept="video/*" hidden>
+    </div>
+
+    <div class="body-check" id="bodyCheck" hidden>
+      <span data-part="head">Head</span><span data-part="shoulders">Shoulders</span><span data-part="hips">Hips</span>
+      <span data-part="knees">Knees</span><span data-part="ankles">Feet</span>
+    </div>
+
+    <div class="field">
+      <span class="label" id="repsLabel">How many times will you show the movement?</span>
+      <div class="seg" role="radiogroup" aria-labelledby="repsLabel">
+        <button role="radio" data-reps="1" aria-checked="true">1</button>
+        <button role="radio" data-reps="2" aria-checked="false">2</button>
+        <button role="radio" data-reps="3" aria-checked="false">3</button>
+      </div>
+    </div>
+    <label class="toggle"><input type="checkbox" id="speak" checked><span>Read feedback aloud</span></label>
+
+    <button class="btn primary big" id="teachBtn" disabled>Start teaching</button>
+    <p class="hint" id="setupHint"></p>
+
+    <div class="saved" id="saved" hidden>
+      <h2>Your saved movements</h2>
+      <ul id="savedList"></ul>
+    </div>
+  </section>
+
+  <!-- 2. Teach -->
+  <section class="panel" id="teach" data-step="teach" hidden>
+    <p class="eyebrow">Teach</p>
+    <h1 class="say" id="teachSay">Get ready</h1>
+    <div class="counter"><span id="teachSeen">0</span><small>of <span id="teachTarget">1</span></small></div>
+    <p class="lead">Start still, do the movement, return to the start, then hold still. It stops by itself.</p>
+    <div class="row">
+      <button class="btn primary" id="teachDone">Done</button>
+      <button class="btn ghost" id="teachCancel">Cancel</button>
+    </div>
+  </section>
+
+  <!-- 3. Confirm -->
+  <section class="panel wide" id="confirm" data-step="confirm" hidden>
+    <p class="eyebrow">Confirm</p>
+    <div class="thinking" id="thinking"><span class="spinner" aria-hidden="true"></span>
+      <div><h1>Understanding your movement…</h1><p class="lead">Qwen looks at the key moments, MediaPipe checks the measurement.</p></div></div>
+    <div id="decision" hidden>
+      <div class="decision">
+        <figure class="strip" id="stripFig" hidden><img id="strip" alt="Three moments of your demonstration: start, furthest point, end"><figcaption id="stripCap"></figcaption></figure>
+        <div class="verdict">
+          <span class="tag" id="verdictTag"></span>
+          <h1 id="verdictMsg"></h1>
+          <ol class="steps-help" id="verdictSteps" hidden></ol>
+          <div class="choices" id="choices"></div>
+          <div class="row" id="confirmActions"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Practice -->
+  <section class="panel" id="practice" data-step="practice" hidden>
+    <p class="eyebrow" id="pracName">Practice</p>
+    <div class="counter big"><span id="pracCount">0</span><small>repetitions</small></div>
+    <h1 class="say" id="pracSay">Get ready</h1>
+    <div class="meter" aria-hidden="true">
+      <div class="meter-fill" id="meterFill"></div>
+      <div class="meter-ref"><span>your reference</span></div>
+    </div>
+    <div class="row">
+      <button class="btn primary" id="pracFinish">Finish</button>
+    </div>
+  </section>
+
+  <!-- 5. Summary -->
+  <section class="panel wide" id="summary" data-step="summary" hidden>
+    <p class="eyebrow">Summary</p>
+    <h1 id="sumTitle"></h1>
+    <p class="lead" id="sumLead"></p>
+    <ol class="reps" id="sumReps"></ol>
+    <div class="row">
+      <button class="btn primary" id="againBtn">Practise again</button>
+      <button class="btn ghost" id="newBtn">Teach a new movement</button>
+    </div>
+  </section>
+
+  <p class="error" id="error" role="alert" hidden></p>
+</main>
+
+<footer class="foot">
+  <p>KineEdge describes your movement compared with your own reference. It is not a medical device and gives no medical advice.</p>
+  <details id="tech">
+    <summary>Technical details</summary>
+    <div class="tech-grid">
+      <div><h3>System</h3><pre id="techHealth">—</pre></div>
+      <div><h3>Exercise understanding</h3><pre id="techDecision">—</pre></div>
+      <div><h3>Live frame</h3><pre id="techFrame">—</pre></div>
+      <div><h3>Session summary</h3><pre id="techSummary">—</pre></div>
+    </div>
+  </details>
+</footer>
+<script src="/static/kineedge.js"></script>
+</body>
+</html>

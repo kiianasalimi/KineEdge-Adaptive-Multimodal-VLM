@@ -1,14 +1,14 @@
 """MediaPipe Pose Landmarker adapter (CPU, VIDEO mode). One instance per stream."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent.parent
-MODEL_PATH = Path(os.environ.get("KINEEDGE_POSE_MODEL", ROOT / "local_data" / "models" / "pose_landmarker_lite.task"))
+from .config import ROOT, settings
+
+MODEL_PATH = settings.pose_model
 MODEL_NAME = "MediaPipe Pose Landmarker Lite (float16)"
 # Versioned download (not "latest") and its checksum; identical to the model used for benchmarks/results.json.
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/pose_landmarker/"

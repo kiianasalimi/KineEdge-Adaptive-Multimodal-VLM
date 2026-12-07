@@ -1,12 +1,13 @@
-"""Optional loopback-only local VLM adapter (LM Studio / OpenAI-compatible). One bounded worker.
+"""Loopback-only local VLM adapter (LM Studio / OpenAI-compatible) for the practice framing check. One bounded worker.
 
-The model only describes possible framing problems. It never produces or overrides movement metrics.
+Here the model only names a likely framing problem when tracking fails during practice. Its main v1 role,
+selecting the exercise configuration at teach time, is in `understanding.py`. It never produces or overrides
+movement metrics.
 """
 from __future__ import annotations
 
 import base64
 import json
-import os
 import re
 import threading
 import time
@@ -15,27 +16,29 @@ from urllib.parse import urlparse
 
 import cv2
 
+from . import exercises
+from .config import settings
 from .framing import CATEGORIES
 
-BASE_URL = os.environ.get("KINEEDGE_VLM_URL", "http://127.0.0.1:1234/v1")
-MODEL_HINT = os.environ.get("KINEEDGE_VLM_MODEL", "qwen3.5-4b")
-ENABLED = os.environ.get("KINEEDGE_VLM", "on") != "off"
+BASE_URL = settings.vlm_url
+MODEL_HINT = settings.vlm_model
+ENABLED = settings.vlm_enabled
 COOLDOWN_S = 6.0
 HISTORY = 8
 MAX_SIDE = 512
 EXPLANATIONS = {
     "person_outside_frame": "The person may be outside the camera frame.",
-    "limb_cropped": "The selected arm or hip may be cut off by the frame edge.",
-    "possible_obstruction": "Something may be blocking the view of the selected arm.",
+    "limb_cropped": "A needed body part may be cut off by the frame edge.",
+    "possible_obstruction": "Something may be blocking the view of a needed body part.",
     "insufficient_lighting": "The image may be too dark.",
     "no_obvious_issue": "No obvious visual issue found.",
     "unclear": "The visual cause is unclear.",
 }
 PROMPT = (
-    "You check camera framing for a movement-tracking app. Needed in view: the person's {side} shoulder, "
-    "{side} elbow and {side} hip (the person's own {side}). Look only at this image and pick exactly one category:\n"
+    "You check camera framing for a movement-tracking app. Needed in view: the person's {needed} "
+    "(the person's own {side}). Look only at this image and pick exactly one category:\n"
     "person_outside_frame: no person, or almost none of the person, is visible\n"
-    "limb_cropped: a person is visible but the needed arm, shoulder or hip is cut off by the image edge\n"
+    "limb_cropped: a person is visible but the needed {cropped} is cut off by the image edge\n"
     "possible_obstruction: an object or other body part hides a needed joint\n"
     "insufficient_lighting: the image is too dark to see the person\n"
     "no_obvious_issue: all needed joints are clearly visible\n"
@@ -48,6 +51,32 @@ SCHEMA = {"type": "json_schema", "json_schema": {"name": "framing", "strict": Tr
     "properties": {"category": {"type": "string", "enum": list(CATEGORIES)},
                    "observation": {"type": "string", "maxLength": 200}}}}}
 BANNED = re.compile(r"\b(injur\w*|pain|diagnos\w*|therap\w*|posture|safe|unsafe)\b", re.I)
+
+
+def guard_text(text: str, limit: int = 160) -> str:
+    """Shared output guard for any model text shown to the user: length-capped, medical wording removed."""
+    text = str(text or "")[:limit]
+    return "" if BANNED.search(text) else text
+
+
+def exercise_proposal_schema(spec_ids=None) -> dict:
+    """JSON schema for the Phase 3 teach-time exercise proposal. Defined now, not called anywhere yet.
+
+    By construction it has no number fields: the model can only *select* a developer-defined spec, side and
+    view, never emit joint measurements or thresholds (D-04, D-13). Pose evidence validates the selection.
+    """
+    ids = list(spec_ids if spec_ids is not None else exercises.REGISTRY) + ["unsupported"]
+    enum = lambda *v: {"type": "string", "enum": list(v)}  # noqa: E731
+    return {"type": "json_schema", "json_schema": {"name": "exercise_proposal", "strict": True, "schema": {
+        "type": "object", "additionalProperties": False,
+        "required": ["exercise_id", "side", "view", "posture", "framing", "observation"],
+        "properties": {
+            "exercise_id": {"type": "string", "enum": ids},
+            "side": enum("left", "right", "both", "unclear"),
+            "view": enum("front", "side", "oblique", "unclear"),
+            "posture": enum("standing", "seated", "lying", "unclear"),
+            "framing": {"type": "array", "items": {"type": "string", "enum": list(CATEGORIES)}, "maxItems": 3},
+            "observation": {"type": "string", "maxLength": 200}}}}}
 
 
 def check_loopback(url: str) -> str:
@@ -80,16 +109,25 @@ def parse_output(text: str) -> dict:
             obj = json.loads(match.group(0))
             if obj.get("category") in CATEGORIES:
                 category, valid = obj["category"], True
-                observation = str(obj.get("observation", ""))[:160]
+                observation = guard_text(obj.get("observation", ""))
         except (ValueError, AttributeError):
             pass
-    if BANNED.search(observation):
-        observation = ""
     return {"category": category, "observation": observation, "valid_output": valid,
             "explanation": EXPLANATIONS[category]}
 
 
-def classify(frame_bgr, side: str, model: str, base: str = BASE_URL, timeout: float = 60.0) -> dict:
+def framing_prompt(side: str, spec_id: str | None = None) -> str:
+    """The framing prompt for an exercise's own joints. For the arm raise it is word-for-word the hackathon prompt."""
+    spec = exercises.get(spec_id) if spec_id else exercises.default()
+    joints = [f"{side} {j}" for j in spec.required]
+    needed = ", ".join(joints[:-1]) + " and " + joints[-1]
+    limb = "arm" if "elbow" in spec.required else "leg"
+    rest = [j for j in spec.required if j not in ("elbow",)]
+    cropped = f"{limb}, " + ", ".join(rest[:-1]) + " or " + rest[-1]
+    return PROMPT.format(side=side, needed=needed, cropped=cropped)
+
+
+def classify(frame_bgr, side: str, model: str, base: str = BASE_URL, timeout: float = 60.0, spec_id: str | None = None) -> dict:
     """One real image request. Raises on transport failure."""
     h, w = frame_bgr.shape[:2]
     scale = min(1.0, MAX_SIDE / max(h, w))
@@ -102,7 +140,7 @@ def classify(frame_bgr, side: str, model: str, base: str = BASE_URL, timeout: fl
         "model": model, "temperature": 0, "max_tokens": 160, "response_format": SCHEMA,
         "reasoning_effort": "none", "chat_template_kwargs": {"enable_thinking": False},
         "messages": [{"role": "user", "content": [
-            {"type": "text", "text": PROMPT.format(side=side)},
+            {"type": "text", "text": framing_prompt(side, spec_id)},
             {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(jpg.tobytes()).decode()}},
         ]}],
     }
@@ -116,7 +154,7 @@ def classify(frame_bgr, side: str, model: str, base: str = BASE_URL, timeout: fl
                prompt_tokens=usage.get("prompt_tokens"), completion_tokens=usage.get("completion_tokens"),
                client_cpu_ms=round((time.process_time() - cpu) * 1000, 1),
                finish_reason=choice.get("finish_reason"),
-               raw_reply=(choice["message"].get("content") or "")[:600], prompt=PROMPT.format(side=side),
+               raw_reply=(choice["message"].get("content") or "")[:600], prompt=framing_prompt(side, spec_id),
                image="data:image/jpeg;base64," + base64.b64encode(jpg.tobytes()).decode())
     return out
 
@@ -143,7 +181,7 @@ class VLMWorker:
         try:
             model = self._find(self.base)
         except Exception as exc:
-            return {"status": "unavailable", "model": None, "error": type(exc).__name__}
+            return {"status": "unavailable", "model": None, "error": type(exc).__name__, "exc": exc}
         return {"status": "ready" if model else "unavailable", "model": model}
 
     def get(self, session_id: str) -> dict:
@@ -154,7 +192,7 @@ class VLMWorker:
     def forget(self, session_id: str):
         self.results.pop(session_id, None)
 
-    def request(self, session_id: str, frame_bgr, side: str, trigger: str, t_ms: int) -> dict:
+    def request(self, session_id: str, frame_bgr, side: str, trigger: str, t_ms: int, spec_id: str | None = None) -> dict:
         if not self.enabled:
             return {"status": "disabled"}
         with self._lock:
@@ -166,16 +204,16 @@ class VLMWorker:
             self._busy, self._last_start = True, time.monotonic()
             pending = {"status": "pending", "trigger": trigger, "t_ms": t_ms}
             self.results[session_id] = pending
-        threading.Thread(target=self._run, args=(session_id, frame_bgr.copy(), side, pending), daemon=True).start()
+        threading.Thread(target=self._run, args=(session_id, frame_bgr.copy(), side, pending, spec_id), daemon=True).start()
         return pending
 
-    def _run(self, session_id, frame, side, pending):
+    def _run(self, session_id, frame, side, pending, spec_id=None):
         try:
             model = self._find(self.base)
             if not model:
                 raise RuntimeError("no matching local vision model is served")
             self.invocations += 1
-            out = self._classify(frame, side, model, self.base)
+            out = self._classify(frame, side, model, self.base, **({"spec_id": spec_id} if spec_id else {}))
             shown = {k: out.pop(k, None) for k in ("image", "prompt", "raw_reply")}
             result = {**pending, "status": "ok", **out}
             self.log = (self.log + [result])[-50:]

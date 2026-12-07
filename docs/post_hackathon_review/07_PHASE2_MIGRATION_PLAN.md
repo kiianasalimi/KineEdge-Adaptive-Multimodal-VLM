@@ -1,6 +1,6 @@
-# 07 — Phase 2 Migration Plan (proposal, not implemented)
+# 07 — Phase 2 Migration Plan
 
-Status: **proposal awaiting approval.** Nothing in this document has been implemented. Written 2026-12-06 after the user's decisions on D-01 to D-05 (see 06).
+Status: **approved 2026-12-06 (D-12…D-17) and implemented 2026-12-06; awaiting the user's review.** §0–§13 are the plan as approved; §14 records what was built, the results and every deviation. Written 2026-12-06 after the user's decisions on D-01 to D-05 (see 06).
 
 ## 0. Decisions this plan builds on
 
@@ -335,6 +335,57 @@ Compared with 05, the change is to swap the old Phase 3 (specs + alignment) with
 | Coach races remain for two phases | Documented; single local user; removed in Phase 4 |
 | Old saved references become unusable | v1 loading test; clear "teach again" message for anything unknown |
 
-## 13. Decisions needed before Phase 2 starts
+## 13. Decisions needed before Phase 2 starts (all decided 2026-12-06, see 06)
 
 See 06 for the full entries: D-12 (coach frozen, then removed), D-13 (specs are developer-authored; the VLM only selects), D-14 (teach keeps landmarks in memory), D-15 (explicit `pydantic` pin), D-16 (download benchmark clips for parity), D-17 (revised phase order).
+
+## 14. Implementation record (2026-12-06)
+
+Additional conditions from the approval: reproduce the real-video baseline before changing the engine and keep historical results separately; do not freeze known bugs in goldens; test concurrency, cleanup and memory; no exercise-specific logic in the core; squat experimental only; do not build later phases early; keep Arm Lab working. During the work the user added D-18 (MacBook for development, teammate's PC for demanding inference).
+
+### 14.1 Order actually followed
+1. Clips verified (Commons API: licence, size, SHA-1, review status) and downloaded (D-16).
+2. **Baseline before any engine change:** `benchmarks/parity.py` on `git archive` exports of `main` and Phase 1 → identical behaviour; full `run.py` on the Phase 1 export → `benchmarks/baselines/2026-12-06_m3_phase1/`. Hackathon results copied unchanged to `baselines/2026-12-05_hackathon_intel/`; `benchmarks/results.json` untouched.
+3. **WP-0 on the unchanged engine:** golden traces (11 scenarios, 17 runs, `tests/golden/traces.json.gz`), uncertainty-path tests, API contract + security tests, v1 reference fixture. All green before refactoring.
+4. WP-1…WP-6, then parity, full benchmark, memory benchmark, live-server smoke test.
+
+### 14.2 Golden review (no known bug frozen)
+Every scenario was inspected before freezing. Frozen: decisions (scheduling, tracking, reason codes, phases, rep/interruption events, thresholds, counters) and the current comparison method's numbers (documented as method output to be regenerated deliberately in Phase 5, F-B3). Partial raises below 50 % not counting (F-B7) is intended behaviour. One scenario was corrected before freezing because my first version did not exercise its path (a 16 s raise finished inside 15 s after thresholds; changed to 20 s so TOO_LONG fires). No output was found that matches a known bug.
+
+### 14.3 Acceptance results
+
+| Criterion | Result |
+|---|---|
+| Existing tests unchanged and green (incl. 15 coach tests) | Yes: no existing test file edited; 148 passed |
+| Golden traces identical | Yes, all 17 runs (additive fields allowed: `policy`, `exercise_id`, `teach_recording`) |
+| Real-clip parity | Identical per-frame decisions vs `main` and Phase 1, both modes, all clips; identical rebuilt reference |
+| Isolation tests (§4) | Interleaved sessions, teach recordings, idle expiry, eviction, per-session VLM results, single-flight (6 threads → 1×200, 5×409), parallel sessions not serialised, busy session never swept, shutdown closes all, memory released on close |
+| Experimental spec without engine edits | Squat counts, abstains with its own joint names, auto-captures in teach; a test asserts no core module mentions it |
+| v1 references load | Upgraded in memory (file untouched); same practice result as v2; unknown/changed definitions refused with "teach it again" |
+| `/` and `/arm` work | Both pages load without console errors; real-model HTTP run: teach saved, practice 8/8, no-person abstains, auto VLM check fires. Live camera not tested |
+| Core coverage ≥ 90 % | 96.5 % (same module set as before: was 89 %); 97.1 % incl. new modules; `kineedge/` 92.1 % (was 84 %) |
+
+### 14.4 Measurements (Apple M3, 8 GB; development machine, D-18)
+- Benchmark, Phase 2 vs Phase 1 on the same machine: pose calls and reps identical; process CPU and pipeline wall time within ±2 % (noise); pose p50 ≈ 8.2 ms.
+- Memory (`benchmarks/memory.py`): imports ≈ 118 MiB RSS; each extra live session ≈ +52 MiB (one MediaPipe instance each); 4 live sessions ≈ 425 MiB. A 39 s teach of the long clip keeps 581 landmark frames + 5 keyframes = **0.34 MB** (limit: 60 s, 2000 pose calls, 8 keyframes; worst-case test with noise frames < 2 MB). RSS is not returned after close and plateaus around 530–620 MiB over 120 create/close cycles; Python heap flat (F-D18).
+
+### 14.5 Deviations from the plan
+| Plan | Done instead | Why |
+|---|---|---|
+| Spec `status: validated \| experimental` | `supported \| experimental` | "Validated" could be read as clinical validation |
+| `schemas.py` with pydantic response models | Contract tests (`test_api_contract.py`, goldens) | Duplicating a 25-key dict adds no runtime check; models fit better with the Phase 4 API |
+| VLM task registry | `guard_text`, `exercise_proposal_schema()`, `FRAMING_SPECS`; no registry | Only one task exists; the registry arrives with the second task in Phase 3 |
+| `PoseBackend(tier=…)` reserved | Not added | P2-04 experiment; to run on the teammate's PC (D-18) |
+| Teach buffer = all landmarks, 2000 samples | Landmarks (float32) + ≤ 8 small JPEG keyframes, 60 s / 2000-call limits, idle cleanup | D-14 approved with modifications |
+| Benchmarks build the pipeline through the registry | Default spec (= arm raise) | Same object; keeps `parity.py` able to run older code |
+| — | `GET /api/exercises`, `exercise_id` on session create, `KINEEDGE_EXPERIMENTAL` opt-in | Experimental specs must be reachable for tests but never by accident |
+| — | VLM framing check refused for non-arm specs | Its prompt names the arm-raise joints |
+| — | FastAPI telemetry switched off explicitly | F-D17 |
+| — | `run.py --out-dir`, `parity.py`, `memory.py`, `baselines/` | Keep historical results separate; measure behaviour and memory |
+
+### 14.6 Still open after Phase 2
+- Global `/api/vlm/history` (cross-session keyframes, in memory) until Phase 4; coach singleton until Phase 4 (D-12).
+- `next_due_ms` is reported but unused; the browser still uploads every frame (F-C6, Phase 6).
+- Framing prompt and the Arm Lab UI are arm-specific.
+- RSS not returned after sessions close (F-D18); a pool that reuses pose backends is an option for later.
+- VLM contention benchmark not re-run (needs LM Studio; teammate's PC).

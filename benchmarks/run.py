@@ -1,6 +1,8 @@
 """Paired fixed-vs-adaptive benchmark on identical decoded frames. Each run is a fresh subprocess.
 
-  python benchmarks/run.py            # full run, writes benchmarks/results.json and RESULTS.md
+  python benchmarks/run.py                        # full run, writes benchmarks/results.json and RESULTS.md
+  python benchmarks/run.py --out-dir DIR          # writes DIR/results.json and DIR/RESULTS.md instead
+                                                  # (used for new baselines, so published results stay untouched)
 """
 from __future__ import annotations
 
@@ -10,7 +12,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 BENCH = ROOT / "benchmarks"
-RESULTS = BENCH / "results.json"
 REF_PATH = ROOT / "local_data" / "bench_reference.json"
 WIDTH = 640  # candidate frames are downscaled identically for every mode (the browser sends ~640 px wide JPEGs)
 REPEATS = 3
@@ -177,7 +178,8 @@ def versions():
     return {"python": platform.python_version(), "mediapipe": mediapipe.__version__, "opencv": cv2.__version__, "numpy": numpy.__version__}
 
 
-def main():
+def main(out_dir: Path = BENCH):
+    results = out_dir / "results.json"
     manifest = json.loads((BENCH / "manifest.json").read_text())
     ref = build_reference()
     from kineedge.pose import MODEL_PATH, MODEL_NAME
@@ -222,7 +224,7 @@ def main():
                       "note": "VLM requests issued back to back (worst case) from a thread in the same process; pose stays on CPU, VLM runs in LM Studio on the GPU"}
     except Exception as exc:
         contention = {"status": "failed", "error": str(exc)[:300]}
-    old = json.loads(RESULTS.read_text()) if RESULTS.is_file() else {}
+    old = json.loads(results.read_text()) if results.is_file() else {}
     out = {"schema_version": 1, "status": "measured", "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),
            "device": hardware(), "software": versions(),
            "model": {"name": MODEL_NAME, "sha256": hashlib.sha256(MODEL_PATH.read_bytes()).hexdigest()},
@@ -235,25 +237,27 @@ def main():
                            "The first test clip shares its person and session with the reference, so it is not independent of calibration.",
                            "Call-count and CPU-time reductions are not energy measurements.",
                            "Continuous jumping jacks leave almost no rest, so little saving is expected on them; the no-person clip shows the idle case.",
-                           "Hardware is a high-end laptop, not an affordable edge device.",
+                           "Results describe one machine only (see device); no range of edge devices was measured.",
                            "Figures come from this offline runner, not the browser; live camera accuracy is not measured.",
                            "LM Studio logs VLM requests (prompts and replies; image data was truncated in the log checked)."]}
-    RESULTS.write_text(json.dumps(out, indent=1, allow_nan=False))
-    report(out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results.write_text(json.dumps(out, indent=1, allow_nan=False))
+    report(out, out_dir)
 
 
-def report(out):
+def report(out, out_dir: Path = BENCH):
     L = ["# KineEdge benchmark results", "", f"Generated {out['generated_at']} by `python benchmarks/run.py`. Device: {out['device']['cpu']}, {out['device']['ram_gb']} GB RAM, pose on CPU.", "",
          "| Clip | Mode | Pose calls / eligible | Reps found / hand count | Usable coverage | CPU s | Pipeline wall s | Pose p50 / p95 ms |", "|---|---|---|---|---|---|---|---|"]
     for s in out["summary"]:
         L.append(f"| {s['input_id']} | {s['mode']} | {s['pose_calls']} / {s['eligible_frames']} | {s['reps']} / {s['expected_reps']} | {s['usable_coverage']} | {s['process_cpu_s']} | {s['pipeline_wall_s']} | {s['latency_p50_ms']} / {s['latency_p95_ms']} |")
     L += ["", "Paired reductions (fixed minus adaptive, over fixed): "] + [f"- {c['input_id']}: pose calls {c['pose_calls_reduction_pct']}%, process CPU {c['process_cpu_reduction_pct']}%, pipeline wall {c['pipeline_wall_reduction_pct']}%" for c in out["comparisons"]]
     L += ["", "## VLM while tracking", "", "```json", json.dumps(out["vlm_contention"], indent=1), "```", "", "## Limitations", ""] + ["- " + x for x in out["limitations"]]
-    (BENCH / "RESULTS.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+    (out_dir / "RESULTS.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--worker", action="store_true"); ap.add_argument("--test"); ap.add_argument("--mode"); ap.add_argument("--vlm-active", action="store_true")
+    ap.add_argument("--out-dir", type=Path, default=BENCH)
     a = ap.parse_args()
-    worker(a) if a.worker else main()
+    worker(a) if a.worker else main(a.out_dir.resolve())

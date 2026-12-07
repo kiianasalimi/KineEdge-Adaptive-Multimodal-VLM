@@ -1,0 +1,36 @@
+{
+ "device": {
+  "machine": "arm64",
+  "system": "macOS-14.4-arm64-arm-64bit",
+  "ram_gb": 8.0
+ },
+ "rss_mib": {
+  "after_numpy_opencv": 58.2,
+  "after_kineedge_mediapipe_import": 117.9,
+  "live_sessions_1": 267.4,
+  "live_sessions_2": 329.1,
+  "live_sessions_3": 382.8,
+  "live_sessions_4": 424.7,
+  "after_closing_all": 420.9,
+  "during_teach_of_long_clip": 294.5,
+  "after_each_create_close_cycle": [
+   470.0,
+   496.6,
+   522.0,
+   534.0,
+   547.9
+  ]
+ },
+ "teach_recording": {
+  "pose_frames": 581,
+  "keyframes": 5,
+  "bytes": 337262,
+  "limit_reached": null,
+  "session_memory_bytes": 376686
+ },
+ "estimate": {
+  "per_additional_live_session_mib": 52.4,
+  "cycle_growth_mib": 77.9,
+  "note": "Per-session RSS is dominated by the MediaPipe model and its buffers; the teach recording itself is the bytes reported under teach_recording."
+ }
+}

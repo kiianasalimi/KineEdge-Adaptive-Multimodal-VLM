@@ -100,12 +100,16 @@ Report **quality-vs-cost** jointly (Pareto plot), with paired comparisons per re
 - Fixed seeds; repeat runs; report variance.
 - Keep the honest-limitations section in every generated report (the current practice is good).
 
-## 9. Unresolved limitations (status 2026-12-06)
+## 9. Unresolved limitations (status updated 2026-12-06, after Phase 2)
 
 These are open and must be stated wherever results are quoted (README carries a short version).
 
-1. **Real-video benchmarks have not been re-run since the hackathon.** The published numbers in `benchmarks/results.json` were produced on Windows (Intel Core Ultra 9, RTX 5070 Ti) before Phase 1. The benchmark clips and LM Studio are not on the current development machine (Apple M3, 8 GB), so neither the Phase 1 changes nor macOS performance have been checked on real video. Phase 1 changed reference building (rest window searched before the peak, std-based steadiness), and `benchmarks/run.py` rebuilds its reference with that code on every run (`run.py:98-109`). The reference's rest level, and therefore the repetition thresholds and possibly the counts, may differ from the published run; this is unknown until the benchmark is re-run. Rep detection, scheduling and comparison code are otherwise unchanged; the per-run field was renamed. D-16 (proposed) asks to download the public clips for a parity run.
-2. **The VLM has not been validated for any task the product needs.** The only evaluation is the 8-image framing check (6/8 vs 7/8 for rules; labels machine-assisted, 4 images edited). There is no evaluation of exercise identification, view/side/posture classification, or configuration proposals (the role approved in D-04), and coaching sentences were never scored. Phase 1 found that the coach's praise filter never worked (F-B13), so any earlier impression of coaching quality is unsupported.
+1. **Real-video benchmarks: partly resolved.** The three public clips were downloaded (D-16, provenance checked) and the benchmark was re-run on the Apple M3 (8 GB) for the hackathon code (`main` @ `a636ed8`), Phase 1 (`cb4e98e`) and Phase 2 (working tree):
+   - `benchmarks/parity.py --compare`: per-frame decisions (pose call or skip, tracking state, reason code, phase, repetition and interruption counts, observed angle) are **identical** for all three versions, in both scheduler modes, on all three clips. The rebuilt reference is identical too (rest 23.63°, peak 150.6°, 734 ms), so the Phase 1 reference change did not alter the benchmark.
+   - Pose calls and repetition counts equal the published Intel/Windows run: 546/39, 90/8, 174 (fixed) and 66 (adaptive)/0.
+   - Timings are machine-specific (M3: pose p50 ≈ 8 ms vs 12 ms on the Intel PC) and are kept apart in `benchmarks/baselines/`.
+   - **Still open:** the VLM-while-tracking (contention) measurement was not repeated (no LM Studio on the M3; to be run on the teammate's PC, D-18). All of §2–§4 still applies: three jumping-jack clips, machine-assisted counts, the long clip shares its person with the reference, and the scheduler still never adapts on clips with a person (F-C1).
+2. **The VLM has not been validated for any task the product needs.** The only evaluation is the 8-image framing check (6/8 vs 7/8 for rules; labels machine-assisted, 4 images edited). There is no evaluation of exercise identification, view/side/posture classification, or configuration proposals (the role approved in D-04), and coaching sentences were never scored. Phase 1 found that the coach's praise filter never worked (F-B13), so any earlier impression of coaching quality is unsupported. Phase 2 only defines the proposal schema; it does not evaluate anything.
 3. **No movement-quality ground truth** and **no independent repetition labels** (see §2, §4).
-4. **No rehabilitation-like or self-recorded data** (D-08 proposed).
-5. **Unit tests are synthetic.** Coverage (84% of `kineedge/`) measures exercised code, not real-world accuracy.
+4. **No rehabilitation-like or self-recorded data** (D-08 proposed). The experimental squat spec is tested on synthetic landmarks only.
+5. **Unit tests are synthetic.** Coverage (92% of `kineedge/`, 96.5% of the core movement modules after Phase 2) measures exercised code, not real-world accuracy. Golden traces freeze the current behaviour, which is evidence of *no change*, not of correctness.

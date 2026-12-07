@@ -301,6 +301,7 @@ dependencies = [
     { name = "mediapipe" },
     { name = "numpy" },
     { name = "opencv-contrib-python" },
+    { name = "pydantic" },
     { name = "uvicorn" },
 ]
 
@@ -318,6 +319,7 @@ requires-dist = [
     { name = "mediapipe", specifier = "==0.10.21" },
     { name = "numpy", specifier = "==1.26.4" },
     { name = "opencv-contrib-python", specifier = "==4.11.0.86" },
+    { name = "pydantic", specifier = "==2.14.4" },
     { name = "uvicorn", specifier = "==0.55.0" },
 ]
 

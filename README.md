@@ -21,7 +21,7 @@
 ![JavaScript](https://img.shields.io/badge/Frontend-vanilla%20JS-F7DF1E?logo=javascript&logoColor=black)
 ![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-555555)
 ![Inference](https://img.shields.io/badge/Inference-100%25%20local-2ea44f)
-![Tests](https://img.shields.io/badge/tests-51%20passing-2ea44f?logo=pytest&logoColor=white)
+![Tests](https://img.shields.io/badge/tests-148%20passing-2ea44f?logo=pytest&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-blue)
 ![Status](https://img.shields.io/badge/Status-hackathon%20prototype-orange)
 ![Medical](https://img.shields.io/badge/Not%20a-medical%20device-red)
@@ -97,7 +97,16 @@ flowchart LR
 
 The vision-language model never changes a measurement, counts a repetition or judges safety. If it praises while a joint is still off, or is unavailable, a rule-based sentence is used instead.
 
-**Current role of the vision-language model, stated plainly:** in the full-body coach it rephrases a correction that the joint rules have already decided; in the Arm lab its framing answer is shown to the user but does not change scheduling, abstention or any other decision. Making it an input that changes what the system does is planned work, not a current feature.
+### Movement engine (post-hackathon, Phase 2)
+
+The Arm lab engine is now the single movement engine that later phases build on:
+
+- **Exercise definitions** are developer-written data files in `kineedge/specs/`, checked against a schema: which three landmarks form the measured angle, which direction is a repetition, which joints must be visible, and the detector settings. The arm raise behaves exactly as before. An experimental side-view squat shows that a new exercise needs a file, not engine code. In the v1 work in progress it is offered through the API by default (`KINEEDGE_EXPERIMENTAL=off` hides it), it is tested on synthetic data and recorded-clip plumbing only, and no interface offers it yet.
+- **Sessions** are isolated: each has its own pose model instance, repetition state, teach recording and model result. Unused sessions close after 120 s, all sessions close when the server stops.
+- **Teach recordings** keep landmark positions and at most 8 small still images in memory, never video, and are dropped when the session ends.
+- **Regression checks:** golden traces recorded before the refactor (`tests/golden/`) and a behaviour comparison on the real benchmark clips (`benchmarks/parity.py`) both show identical decisions to the hackathon version.
+
+**Current role of the vision-language model, stated plainly:** in the full-body coach it rephrases a correction that the joint rules have already decided; in the Arm lab its framing answer is shown to the user but does not change scheduling, abstention or any other decision. In the v1 backend (API only; no interface uses it yet) Qwen's exercise proposal does change the configuration: together with the pose evidence it decides which exercise and side are measured, and the person confirms. That path has been tested only with a scripted stand-in for Qwen, not with the real model.
 
 ## Quick start
 
@@ -167,13 +176,19 @@ Open http://127.0.0.1:8000/ and allow the camera. Set `KINEEDGE_VLM=off` to run 
 | `KINEEDGE_VLM` | `on` | `off` disables the model (degraded fallback) |
 | `KINEEDGE_POSE_MODEL` | `local_data/models/pose_landmarker_lite.task` | Pose model file |
 | `KINEEDGE_REF_DIR` | `local_data/references` | Saved Arm lab references |
+| `KINEEDGE_MAX_SESSIONS` | `4` | Live sessions; one more closes the oldest |
+| `KINEEDGE_SESSION_IDLE_S` | `120` | A session unused this long is closed |
+| `KINEEDGE_TEACH_MAX_S` | `60` | Longest teach recording kept in memory |
+| `KINEEDGE_EXPERIMENTAL` | `on` | `off` hides experimental exercise definitions (the v1 squat) from the API and from exercise understanding |
+| `KINEEDGE_LOG` | `WARNING` | `INFO` prints session and reference events as JSON lines (no images, landmarks or angles) |
 
 ## HTTP API
 
 | Method and path | Purpose |
 |---|---|
 | `GET /api/health` | Pose and model status |
-| `POST /api/session` | Start an Arm lab session |
+| `GET /api/exercises` | Exercise definitions available to sessions |
+| `POST /api/session` | Start an Arm lab session (optional `exercise_id`; defaults to the arm raise) |
 | `POST /api/session/{sid}/frame` | Send one frame |
 | `POST /api/session/{sid}/finish`, `/stop` | End a recording or session |
 | `GET`, `POST /api/session/{sid}/context` | Framing check |
@@ -203,6 +218,7 @@ Arm lab only. Fixed-rate against adaptive pose scheduling on identical frames, m
 - Framing check on 8 images: simple rules 7/8, Qwen 6/8 (5/8 in an earlier run). Median reply 383 ms.
 - With back-to-back model requests, pose p95 rose from 12.7 to 14.2 ms and repetitions stayed 39/39. Peak GPU memory 8008 MiB (whole GPU).
 - Machine: Intel Core Ultra 9 275HX with an RTX 5070 Ti Laptop GPU.
+- **Re-run 2026-12-06 on an Apple M3 (8 GB)** with the post-hackathon code: identical pose calls and repetition counts on every clip (546/39, 90/8, 174 and 66/0), and per-frame decisions identical to the hackathon version. Pose p50 about 8 ms, peak memory about 330 MB per benchmark process. The model-while-tracking test was not repeated (no LM Studio on that machine). Each run is kept separately in [`benchmarks/baselines/`](benchmarks/baselines/).
 
 ## What the evidence does and does not show
 
@@ -241,7 +257,8 @@ With a coverage report (`kineedge/`, `benchmarks/`, `scripts/`): `uv run pytest 
 
 ## Privacy
 
-- Frames go only to the loopback server and the loopback model. KineEdge does not record video.
+- Frames go only to the loopback server and the loopback model. KineEdge does not record video. While teaching, landmark positions and up to 8 small still images are held in memory for that session only, and dropped when it ends.
+- FastAPI's built-in OpenTelemetry hooks are switched off in code, so no environment variable can start exporting request data (no exporter is installed either).
 - Target poses of the full-body coach, including their pictures, are saved in `local_data/coach_poses.json`. Arm lab references (angle trajectories) are saved in `local_data/references/`. Both can be deleted in the interface.
 - LM Studio keeps its own request log under `.lmstudio/server-logs`. In the log checked during development, image data was truncated to a few characters, while prompts and replies were recorded.
 - MediaPipe is pinned to 0.10.21 because 1.3.0 was observed contacting a Google logging endpoint.
@@ -253,20 +270,23 @@ With a coverage report (`kineedge/`, `benchmarks/`, `scripts/`): `uv run pytest 
 - The full-body coach has no accuracy benchmark, and the quality of its sentences has not been scored.
 - Benchmarks use public jumping-jack and ant videos, not rehabilitation footage. Repetition counts were produced in a single machine-assisted pass and not independently verified.
 - Call and CPU-time reductions are not energy measurements.
-- Results come from a high-end laptop and say nothing about affordable hardware or phones.
+- Results come from two laptops (Intel Core Ultra 9 with an NVIDIA GPU, Apple M3) and say nothing about affordable hardware or phones.
 - The single-arm scope is a hackathon time limit, not the intended final scope.
 - Running with the external network disabled has not been verified.
-- The real-video benchmarks have not been re-run since the hackathon (Windows machine). The changes made after it, and performance on macOS, have only been checked with synthetic tests.
+- The real-video benchmarks were re-run on the M3 after the post-hackathon changes and gave the same counts; they are still three public jumping-jack clips with machine-assisted counts, not rehabilitation footage. The model-while-tracking measurement exists only from the hackathon machine.
+- Each live session loads its own pose model (about 50 MB). On macOS, process memory does not shrink fully after sessions close and levels off around 0.5 to 0.6 GB after many sessions; this was traced to the pose library, not to KineEdge state.
+- The experimental squat definition has been checked on synthetic data only. No interface offers it yet, and it makes no accuracy claim. v1 validation with real recordings and real Qwen is prepared (`docs/post_hackathon_review/09_V1_VALIDATION_PROTOCOL.md`) but has not been run.
 - The vision-language model has been evaluated only on the 8-image framing check above. Its accuracy at recognising exercises, camera view or side, and the quality of its coaching sentences, are untested.
 
 ## Project structure
 
 ```text
-kineedge/       server, pose, geometry, scheduler, coach, vision-language worker
+kineedge/       server, sessions, pose, signals, repetition detector, scheduler, coach, vision-language worker
+kineedge/specs/ exercise definitions (JSON, schema in kineedge/exercises.py)
 scripts/        setup helpers (pinned pose-model download)
 web/            full-body coach, Arm lab and story pages
-benchmarks/     offline runner, model evaluation, results
-tests/          unit and API tests
+benchmarks/     offline runner, behaviour parity, memory, model evaluation, results; baselines/ per machine and version
+tests/          unit, API, session-isolation and golden-trace tests
 presentation/   interactive presentation deck
 media/          presentation video and preview
 ```

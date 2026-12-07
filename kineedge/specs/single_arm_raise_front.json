@@ -1,0 +1,51 @@
+{
+  "id": "single_arm_raise_front",
+  "version": 1,
+  "status": "supported",
+  "name": "Single arm raise (front view)",
+  "default_label": "arm raise",
+  "feature_version": "arm_torso_2d_v1",
+  "views": [
+    "front"
+  ],
+  "sides": [
+    "left",
+    "right"
+  ],
+  "direction": "increase",
+  "signal": {
+    "type": "angle",
+    "points": [
+      "hip",
+      "shoulder",
+      "elbow"
+    ]
+  },
+  "required": [
+    "shoulder",
+    "elbow",
+    "hip"
+  ],
+  "detection": {
+    "min_amplitude_deg": 20.0,
+    "auto_capture_min_deg": 30.0,
+    "start_frac": 0.2,
+    "high_frac": 0.5,
+    "finish_frac": 0.15,
+    "max_gap_ms": 600,
+    "min_rep_ms": 300,
+    "max_rep_ms": 15000
+  },
+  "feedback": {
+    "parts": "shoulder, elbow and hip",
+    "extent": "peak",
+    "less": "below",
+    "more": "above",
+    "short_rep": "This repetition peaked below your saved reference.",
+    "do_once": "raise once",
+    "doing": "raising",
+    "movement": "raise-and-return"
+  },
+  "note": "Projected 2D arm-to-torso angle at the shoulder. Behaviour identical to the hackathon engine (golden traces, benchmark parity). Not a clinical joint angle.",
+  "description": "Standing, facing the camera. One arm is lifted away from the side of the body (sideways or forwards) and lowered back down to the side. The legs stay still."
+}

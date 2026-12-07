@@ -145,20 +145,17 @@ Practice camera ──► Policy (FSM: presence / motion / rep phase / uncertain
 
 ---
 
-## Implementation sequence (proposed)
+## Implementation sequence (updated 2026-12-06: D-19 KineEdge v1, D-20 mandatory hybrid)
 
 | Phase | Items | Outcome |
 |---|---|---|
-| **Phase 1 — Foundations** ✅ implemented 2026-12-05, provisionally accepted 2026-12-06 | P0-01, P0-02, P0-04, P0-05 | Honest claims, reproducible env on macOS, tests around current behaviour, confirmed bugs fixed. Coverage measured 2026-12-06: 84% of `kineedge/`, 89% of core movement modules (P0-04 target ≥80% met). CI not added (needs approval) |
-| Phase 2 — Unify engine | P0-03, P1-07, start P1-02 | One session-based engine. **Detailed plan: 07_PHASE2_MIGRATION_PLAN.md.** Under D-12 (proposed) the coach singleton is frozen, not ported, and disappears with the coach in the UI phase |
-| Phase 3 — Exercise specs + alignment | P1-02, P1-06 | ≥4 exercises, DTW, variability band |
-| Phase 4 — Semantic configuration | P1-03 | VLM drives configuration with validation + confirmation |
-| Phase 5 — Single UI + Arm Lab removal | P1-05, P1-01 | One product; Arm Lab gone, core preserved |
-| Phase 6 — Adaptive policy v2 + evaluation | P1-04, P2-01, P2-04 | Measured quality-vs-cost evidence |
-| Phase 7 — Enhancements | P2-02, P2-03, P2-05, P2-06 | As time allows |
+| **Phase 1 — Foundations** ✅ implemented 2026-12-05, accepted and committed | P0-01, P0-02, P0-04, P0-05 | Honest claims, reproducible env on macOS, tests around current behaviour, confirmed bugs fixed |
+| **Phase 2 — Unify engine** ✅ implemented 2026-12-06, **provisionally accepted** 2026-12-06 | P0-03, P1-07, start of P1-02 | Spec-driven session engine; golden traces and real-clip parity identical to `main`; session isolation and cleanup; experimental squat spec. Record: 07 §14 |
+| **KineEdge v1** — **approved 2026-12-06** (`08_KINEEDGE_V1_PLAN.md`). v1-A backend ✅ implemented, synthetically tested only (scripted Qwen). Validation prepared and corrected after the independent review (`09_V1_VALIDATION_PROTOCOL.md` §13); D-25, D-26, D-27 approved. **Demo-first (D-28): next is the three-clip real-Qwen smoke test on the teammate's PC (`10_SMOKE_TEST_QUICKSTART.md`, also the D-24 diagnostic); after the user's approval of its results, the unified frontend v1-B** | P1-03 (teach-time exercise understanding, product-scoped), P1-05, P1-01, D-06 | One app at `/`: Set up → Teach → Understand (Qwen + pose evidence) → Confirm → Practise → Summary; Technical details separate; Coach, Arm Lab and `/story` removed after hybrid verification. **Complete only with real Qwen + MediaPipe inference (D-20)**, verified on the teammate's PC (L2/L3). Order (D-28): v1-A ✅ → validation corrections ✅ → criteria approved ✅ → Stage A real-Qwen smoke (10) → user approval → v1-B UI → D-24 guard → demo. Post-demo: Stage B full prerecorded run (09 §9), Stage C live, v1-D removals. Previously planned: Stage A real-Qwen smoke (09 §5) → review → Stage B prerecorded validation (09 §9) → D-24 bilateral guard (required before the final product) → v1-B UI → Stop 1 → Stage C live (09 §12) → v1-D removals → Stop 2. Acceptance criteria fixed before results (D-25) |
+| **Post-demo backlog (D-28)** | Stage B full recording set and validation run; extensive benchmarking (VLM contention, memory, latency sweeps); scheduler optimisation (F-C1/F-C5/F-C6); further non-critical improvements. Then: P1-02 (more specs), P1-06 (DTW, variability), P1-04 + P2-01 + P2-04 (adaptive v2 + evaluation), P2-02/03/05/06 | Former Phases 5–7 of D-17 |
 
-**Proposed re-ordering after D-01/D-04 (D-17, awaiting approval):** 2 engine → 3 semantic configuration backend → 4 unified UI + Arm Lab and coach removal → 5 exercise library + DTW → 6 adaptive policy v2 + evaluation → 7 enhancements. See 07 §11.
+History: D-17 (2026-12-06) approved the order 2 engine → 3 semantic configuration backend → 4 unified UI + removals → 5 specs + DTW → 6 adaptive v2 → 7. D-19 merges 3 and 4 into the v1 milestone with a product-first scope: the exercise-understanding backend is built only as far as the v1 workflow needs (two exercises, no general rules-vs-VLM research harness beyond the L2 report).
 
-Dependency graph (short): P0-02 → P0-04 → P0-03 → {P1-02 → P1-03, P1-06} → P1-05 → P1-01; P1-04 needs P0-03 + P1-02 and is evaluated with P2-01.
+Dependency graph (short): P0-02 → P0-04 → P0-03 → v1 {P1-03 → P1-05 → P1-01}; post-v1: P1-02, P1-06, P1-04 (+ P2-01).
 
-**Why Arm Lab removal is Phase 5 and not first:** deleting the page first would delete the only working Teach & Repeat UI and leave the product with only the pose-matching coach. Removing it after the unified UI exists achieves the user's goal without regressions.
+**Why Arm Lab and Coach are removed at the end of v1 and not first:** removing the pages first would delete the only working Teach & Repeat UI and the only current VLM interaction before their replacement is verified with both real models.
